@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Baton – Conductor Metronome</title>
+<meta name="claude:search" content="A visual conducting metronome. Pick a time signature and tempo, press play, and an animated baton traces the classic conducting pattern beat by beat, with an optional audible click. Dark stage look; works like a phone app. Similar to a visual metronome or conductor trainer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Baton">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+:root{--bg:#0e1116;--panel:#171c24;--line:#2a3340;--text:#e8edf3;--dim:#8a97a8;--accent:#f5b942;--down:#ff6b5b;--beat:#7fd0ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{height:100%;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.stage{position:relative;flex:1 1 auto;min-height:200px;background:radial-gradient(ellipse at 50% 35%,#1b2230 0%,var(--bg) 70%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+#beatnum{position:absolute;top:10px;left:16px;font-size:64px;font-weight:700;line-height:1;color:var(--dim);opacity:.55;font-variant-numeric:tabular-nums;pointer-events:none}
+#beatnum.down{color:var(--down);opacity:.9}
+#beatnum.on{color:var(--beat);opacity:.9}
+#sigline{position:absolute;top:14px;right:16px;text-align:right;font-size:13px;color:var(--dim);pointer-events:none}
+#sigline b{display:block;font-size:22px;color:var(--text)}
+</style>
+<main>
+  <section class="stage" id="stage">
+    <canvas id="c"></canvas>
+    <div id="beatnum">–</div>
+    <div id="sigline"><b id="sigbig">4/4</b><span id="sigsub">in 4</span></div>
+  </section>
+<style>
+.panel{flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);padding:12px 14px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+.panel{position:relative}
+.sigs{display:none;position:absolute;left:14px;right:14px;bottom:calc(100% + 8px);grid-template-columns:repeat(4,1fr);gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 -8px 30px rgba(0,0,0,.5);z-index:5}
+.sigs.open{display:grid}
+.toprow{display:flex;align-items:center;gap:10px}
+.sigbtn{flex:0 0 auto;height:48px;min-width:96px;padding:0 12px;border-radius:12px;border:1px solid var(--accent);background:#10151c;color:var(--text);cursor:pointer;display:flex;align-items:baseline;justify-content:center;gap:6px;font-size:20px}
+.sigbtn small{font-size:11px;color:var(--dim)}
+.sigbtn span{font-size:12px;color:var(--accent)}
+.sig{background:#10151c;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 0 6px;font-size:18px;font-weight:600;cursor:pointer;line-height:1.1}
+.sig small{display:block;font-size:10px;font-weight:400;color:var(--dim);margin-top:2px}
+.sig.sel{background:var(--accent);border-color:var(--accent);color:#1a1405}
+.sig.sel small{color:#4a3a10}
+.bpmrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.step{width:48px;height:44px;border-radius:12px;border:1px solid var(--line);background:#10151c;color:var(--text);font-size:26px;cursor:pointer}
+.step:active{background:var(--line)}
+.bpmval{text-align:center;flex:1}
+.bpmval span#bpm{font-size:34px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.bpmval small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+input[type=range]{width:100%;height:36px;accent-color:var(--accent);margin:0}
+.bottom{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.toggle{flex:1;height:44px;border-radius:12px;border:1px solid var(--line);background:#10151c;color:var(--dim);font-size:14px;cursor:pointer}
+.toggle.on{color:var(--text);border-color:var(--beat);background:#12202b}
+.play{width:84px;height:84px;border-radius:50%;border:none;background:var(--accent);color:#1a1405;cursor:pointer;display:grid;place-items:center;box-shadow:0 4px 18px rgba(245,185,66,.3)}
+.play svg{width:34px;height:34px;fill:currentColor}
+.play.running{background:var(--down);color:#fff}
+@media (max-height:620px){.play{width:64px;height:64px}.bpmval span#bpm{font-size:34px}.panel{gap:6px}}
+</style>
+  <section class="panel">
+    <div class="sigs" id="sigs"></div>
+    <div class="toprow">
+      <button class="sigbtn" id="sigBtn" aria-label="Choose time signature"><b id="sigBtnMain">4/4</b><small id="sigBtnSub">in 4</small><span>▾</span></button>
+      <div class="bpmrow" style="flex:1">
+        <button class="step" id="minus" aria-label="Slower">−</button>
+        <div class="bpmval"><span id="bpm">100</span><small>BPM · <span id="unit">quarter note</span></small></div>
+        <button class="step" id="plus" aria-label="Faster">+</button>
+      </div>
+    </div>
+    <input type="range" id="slider" min="30" max="220" value="100" aria-label="Tempo">
+    <div class="bottom">
+      <button class="toggle" id="clickT">Sound</button>
+      <button class="play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" id="playicon"><path d="M7 4v16l13-8z"/></svg></button>
+      <button class="toggle" id="mirT">Mirror</button>
+    </div>
+  </section>
+</main>
+<script>
+(function(){
+"use strict";
+// ---- Conducting patterns (conductor's own coordinates: x -1 = conductor's left, +1 = right; y 0 = top, 1 = bottom)
+var P2=[[0,.88],[.1,.2]];
+var P3=[[0,.88],[.7,.55],[.2,.2]];
+var P4=[[0,.88],[-.65,.58],[.65,.58],[.1,.2]];
+var P5=[[0,.88],[-.6,.62],[-.05,.56],[.65,.58],[.1,.2]];
+var P6=[[0,.88],[-.35,.72],[-.75,.55],[.75,.55],[.35,.68],[.1,.2]];
+var SIGS=[
+ {id:'2/4',pts:P2,sub:'in 2',unit:'quarter note'},
+ {id:'3/4',pts:P3,sub:'in 3',unit:'quarter note'},
+ {id:'4/4',pts:P4,sub:'in 4',unit:'quarter note'},
+ {id:'5/4',pts:P5,sub:'in 5',unit:'quarter note'},
+ {id:'6/8',pts:P2,sub:'in 2',unit:'dotted quarter'},
+ {id:'9/8',pts:P3,sub:'in 3',unit:'dotted quarter'},
+ {id:'12/8',pts:P4,sub:'in 4',unit:'dotted quarter'},
+ {id:'6/4',pts:P6,sub:'in 6',unit:'quarter note'}
+];
+// build bezier segments
+SIGS.forEach(function(s){
+  var n=s.pts.length; s.segs=[];
+  for(var i=0;i<n;i++){
+    var a=s.pts[i], b=s.pts[(i+1)%n];
+    var dx=b[0]-a[0], dy=b[1]-a[1], len=Math.sqrt(dx*dx+dy*dy);
+    var k=(dy>0.4)?0.06:0.3;               // gentle for the drop, bigger rebound arc elsewhere
+    s.segs.push({a:a,b:b,c:[(a[0]+b[0])/2,(a[1]+b[1])/2-k*len]});
+  }
+});
+function bez(sg,t){var u=1-t;return [u*u*sg.a[0]+2*u*t*sg.c[0]+t*t*sg.b[0], u*u*sg.a[1]+2*u*t*sg.c[1]+t*t*sg.b[1]];}
+// faster near the ictus (bounce), floatier between
+function ease(f){return f+0.6*Math.sin(2*Math.PI*f)/(2*Math.PI);}
+
+// ---- State
+var $=function(id){return document.getElementById(id)};
+var st={sig:SIGS[2],bpm:100,playing:false,phase:0,click:true,mirror:false,lastBeat:0,pulses:[],trail:[]};
+try{var sv=JSON.parse(localStorage.getItem('baton')||'{}');
+  if(sv.sig){SIGS.forEach(function(s){if(s.id===sv.sig)st.sig=s;});}
+  if(sv.bpm)st.bpm=Math.min(220,Math.max(30,sv.bpm));
+  if(typeof sv.click==='boolean')st.click=sv.click;
+  if(typeof sv.mirror==='boolean')st.mirror=sv.mirror;}catch(e){}
+function save(){try{localStorage.setItem('baton',JSON.stringify({sig:st.sig.id,bpm:st.bpm,click:st.click,mirror:st.mirror}));}catch(e){}}
+
+// ---- UI
+var sigsEl=$('sigs');
+SIGS.forEach(function(s){
+  var b=document.createElement('button');b.className='sig';b.dataset.id=s.id;
+  b.innerHTML=s.id+'<small>'+s.sub+'</small>';
+  b.onclick=function(){setSig(s);};
+  sigsEl.appendChild(b);
+});
+function setSig(s){
+  st.sig=s;resetPhase();save();sigsEl.classList.remove('open');refresh();
+}
+$('sigBtn').onclick=function(e){e.stopPropagation();sigsEl.classList.toggle('open');};
+document.addEventListener('click',function(e){if(!sigsEl.contains(e.target))sigsEl.classList.remove('open');});
+function resetPhase(){ // start one prep beat before beat 1
+  var n=st.sig.pts.length; st.phase=n-1; st.lastBeat=n-1; st.pulses=[]; st.trail=[];
+}
+function setBpm(v){st.bpm=Math.min(220,Math.max(30,Math.round(v)));save();refresh();}
+function refresh(){
+  Array.prototype.forEach.call(sigsEl.children,function(b){b.classList.toggle('sel',b.dataset.id===st.sig.id);});
+  $('bpm').textContent=st.bpm;$('slider').value=st.bpm;$('unit').textContent=st.sig.unit;
+  $('sigBtnMain').textContent=st.sig.id;$('sigBtnSub').textContent=st.sig.sub;
+  $('sigbig').textContent=st.sig.id;$('sigsub').textContent=st.sig.sub;
+  $('clickT').textContent=st.click?'🔊 Sound on':'🔇 Sound off';
+  $('clickT').classList.toggle('on',st.click);$('mirT').classList.toggle('on',st.mirror);
+  $('playicon').innerHTML=st.playing?'<path d="M6 6h12v12H6z"/>':'<path d="M7 4v16l13-8z"/>';
+  $('play').classList.toggle('running',st.playing);
+  $('play').setAttribute('aria-label',st.playing?'Stop':'Play');
+}
+$('slider').oninput=function(){setBpm(+this.value);};
+$('minus').onclick=function(){setBpm(st.bpm-1);};
+$('plus').onclick=function(){setBpm(st.bpm+1);};
+// hold to repeat
+['minus','plus'].forEach(function(id){
+  var t=null,iv=null,d=id==='plus'?1:-1;
+  var stop=function(){clearTimeout(t);clearInterval(iv);};
+  $(id).addEventListener('pointerdown',function(){t=setTimeout(function(){iv=setInterval(function(){setBpm(st.bpm+d);},70);},400);});
+  ['pointerup','pointerleave','pointercancel'].forEach(function(ev){$(id).addEventListener(ev,stop);});
+});
+$('clickT').onclick=function(){st.click=!st.click;save();refresh();};
+$('mirT').onclick=function(){st.mirror=!st.mirror;save();refresh();};
+$('play').onclick=toggle;
+$('c').addEventListener('click',toggle);
+window.addEventListener('keydown',function(e){
+  if(e.code==='Space'){e.preventDefault();toggle();}
+  else if(e.code==='ArrowUp'||e.code==='ArrowRight'){setBpm(st.bpm+1);}
+  else if(e.code==='ArrowDown'||e.code==='ArrowLeft'){setBpm(st.bpm-1);}
+});
+
+// ---- Audio click
+var ac=null;
+function tick(accent){
+  if(!st.click||!ac)return;
+  try{
+    var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+    o.type='square';o.frequency.value=accent?1500:1000;
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(accent?0.35:0.22,t+0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+    o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+0.06);
+  }catch(e){}
+}
+
+// ---- Wake lock (keep screen on while playing)
+var wl=null;
+function lock(){try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){wl=l;}).catch(function(){});}catch(e){}}
+function unlock(){try{if(wl){wl.release();wl=null;}}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&st.playing)lock();});
+
+function toggle(){
+  if(!st.playing){
+    try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();}catch(e){}
+    resetPhase();st.playing=true;st.last=performance.now();lock();
+  }else{
+    st.playing=false;unlock();resetPhase();
+  }
+  refresh();
+}
+
+// ---- Canvas
+var cv=$('c'),ctx=cv.getContext('2d'),W=0,H=0,dpr=1;
+function resize(){
+  var r=cv.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,3);
+  W=r.width;H=r.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+}
+window.addEventListener('resize',resize);
+if(window.ResizeObserver)new ResizeObserver(resize).observe($('stage'));
+function map(p){
+  var top=H*0.2,h=H*0.66,sx=Math.min(W*0.42,h*0.75),cx=W/2;
+  return [cx+(st.mirror?1:-1)*p[0]*sx, top+p[1]*h];
+}
+function pathPt(sig,phase){
+  var n=sig.pts.length,i=Math.floor(phase),f=phase-i;i=((i%n)+n)%n;
+  return map(bez(sig.segs[i],ease(f)));
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  if(!W)resize();
+  var sig=st.sig,n=sig.pts.length;
+  if(st.playing){
+    var dt=Math.min(0.1,(now-st.last)/1000);st.last=now;
+    st.phase+=dt*st.bpm/60;
+    var cur=Math.floor(st.phase);
+    if(cur>st.lastBeat){ // crossed into a new beat
+      st.lastBeat=cur;var idx=cur%n;
+      st.pulses[idx]=now;
+      tick(idx===0);
+      var el=$('beatnum');el.textContent=idx+1;el.className=idx===0?'down':'on';
+    }
+  }else{$('beatnum').textContent='–';$('beatnum').className='';}
+  // draw
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  ctx.lineCap='round';ctx.lineJoin='round';
+  // guide path
+  ctx.strokeStyle='rgba(138,151,168,0.22)';ctx.lineWidth=2;
+  sig.segs.forEach(function(sg){
+    ctx.beginPath();
+    for(var k=0;k<=24;k++){var q=map(bez(sg,k/24));if(k)ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);}
+    ctx.stroke();
+  });
+  // ictus points
+  var curIdx=st.playing?Math.floor(st.phase)%n:-1;
+  sig.pts.forEach(function(p,i){
+    var q=map(p),pu=st.pulses[i]?Math.max(0,1-(now-st.pulses[i])/350):0;
+    var col=i===0?'#ff6b5b':'#7fd0ff';
+    ctx.beginPath();ctx.arc(q[0],q[1],9+pu*10,0,7);
+    ctx.fillStyle=pu>0?col:'#1d2531';ctx.globalAlpha=pu>0?0.35+0.65*pu:1;ctx.fill();ctx.globalAlpha=1;
+    ctx.lineWidth=2;ctx.strokeStyle=col;ctx.stroke();
+    ctx.fillStyle=pu>0.3?'#0e1116':col;ctx.font='600 12px -apple-system,Segoe UI,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(i+1,q[0],q[1]+0.5);
+  });
+  // baton position
+  var ph=st.phase,pos=pathPt(sig,ph);
+  // trail
+  st.trail.push([pos[0],pos[1],now]);
+  while(st.trail.length&&now-st.trail[0][2]>300)st.trail.shift();
+  if(st.playing&&st.trail.length>1){
+    for(var t=1;t<st.trail.length;t++){
+      var a=st.trail[t-1],b=st.trail[t],al=1-(now-b[2])/300;
+      ctx.strokeStyle='rgba(245,185,66,'+(al*0.6).toFixed(3)+')';ctx.lineWidth=2+al*5;
+      ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();
+    }
+  }
+  // baton stick: tip at pos, handle down-right (mirrored when mirrored)
+  var sc=Math.min(W,H)/420+0.6,dirx=st.mirror?-1:1;
+  var hx=pos[0]+dirx*34*sc,hy=pos[1]+86*sc;
+  ctx.strokeStyle='#f3eadb';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(pos[0],pos[1]);ctx.lineTo(hx,hy);ctx.stroke();
+  ctx.strokeStyle='#caa46a';ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(pos[0]+dirx*(34*sc*0.8),pos[1]+86*sc*0.8);ctx.lineTo(hx,hy);ctx.stroke();
+  // tip glow
+  var g=ctx.createRadialGradient(pos[0],pos[1],0,pos[0],pos[1],16);
+  g.addColorStop(0,'rgba(255,214,120,1)');g.addColorStop(1,'rgba(245,185,66,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(pos[0],pos[1],16,0,7);ctx.fill();
+  // start hint
+  if(!st.playing){
+    ctx.fillStyle='rgba(138,151,168,.9)';ctx.font='500 14px -apple-system,Segoe UI,sans-serif';ctx.textAlign='center';
+    ctx.fillText('Tap play (or here) to start',W/2,H-14);
+  }
+}
+resetPhase();refresh();requestAnimationFrame(frame);
+if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){
+  try{navigator.serviceWorker.register('sw.js').catch(function(){});}catch(e){}
+}
+})();
+</script>
+</body>
+</html>
